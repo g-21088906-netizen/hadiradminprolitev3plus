@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kehadiran — Admin Pro v3 (Plus: RMT, Total NA, Kelas Belum Kemas Kini)</title>
+<style>
+:root{--bg:#f6f9ff;--ink:#0b1b2b;--muted:#667085;--card:#fff;--border:#e6eef8;--accent:#2563eb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:ui-sans-serif,-apple-system,Segoe UI,Roboto,Helvetica,Arial;color:var(--ink)}
+.container{max-width:1200px;margin:auto;padding:1rem}
+h1{margin:.2rem 0 1rem 0;font-size:1.4rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:1rem;box-shadow:0 8px 22px rgba(10,45,90,.06);margin-bottom:1rem}
+.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+label{display:flex;flex-direction:column;gap:.35rem;font-size:.95rem}
+input,button,select,textarea{font:inherit;padding:.6rem .8rem;border-radius:.6rem;border:1px solid var(--border)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}button.ghost{background:transparent}
+.hint{color:var(--muted);font-size:.9rem}.small{font-size:.85rem}
+.tbl-wrap{max-height:55vh;overflow:auto;border:1px solid var(--border);border-radius:.6rem;background:#fff}
+table{border-collapse:collapse;width:100%}th,td{padding:.55rem .6rem;border-bottom:1px solid var(--border);text-align:left}
+th{background:#f1f5ff;position:sticky;top:0;z-index:1}
+.badge{display:inline-block;padding:.2rem .5rem;border:1px solid var(--border);border-radius:.5rem;background:#f8fafc}
+canvas{width:100%;max-width:100%;height:320px;border:1px solid var(--border);border-radius:.6rem;background:#fff}
+textarea#summary{width:100%;min-height:150px}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Kehadiran — <span class="hint">Admin Pro v3 (Plus)</span></h1>
+
+<!-- Import & tarikh -->
+<section class="card">
+<div class="row">
+<label>Tarikh Analisis <input id="date" type="date"></label>
+<label>Import CSV Guru (multi-select) <input id="files" type="file" accept=".csv" multiple></label>
+<label>Polisi Dedup
+<select id="dedup">
+<option value="latest" selected>Pilih rekod paling baharu (ikut saved_at)</option>
+<option value="first">Pilih rekod pertama dijumpai</option>
+</select>
+</label>
+<button id="clear" class="ghost">Kosongkan Import</button>
+</div>
+<div class="hint">Sokong kedua-dua format: <code>tarikh,kelas,…</code> atau <code>tarikh;kelas,…</code>. Juga membaiki fail yang mengandungi teks literal <code>\r\n</code> kepada baris sebenar.</div>
+</section>
+
+<!-- RINGKASAN LANJUTAN (baru) -->
+<section class="card" id="addon">
+<div class="row" style="justify-content:space-between">
+<div class="row"><strong>Ringkasan Lanjutan</strong>
+<span class="badge small">Tarikh: <b id="ae_dateBadge">—</b></span>
+</div>
+<div class="row">
+<label class="small"><input id="ae_rmtOnly" type="checkbox"> Hanya murid RMT</label>
+<input id="ae_rmtFile" type="file" accept=".csv" style="display:none">
+<button id="ae_importRmt" class="ghost">Import Senarai RMT (CSV)</button>
+</div>
+</div>
+<div class="row" style="margin-top:.4rem">
+<span class="badge">Jumlah “Tidak Hadir” (hari ini): <b id="ae_totalNA">0</b></span>
+<span class="badge">RMT “Tidak Hadir”: <b id="ae_totalRmtNA">0</b></span>
+<span class="badge">Kelas belum kemaskini: <b id="ae_missingCount">0</b></span>
+</div>
+<div class="row" style="margin-top:.4rem;width:100%">
+<details style="width:100%">
+<summary><b>Senarai Kelas Belum Kemaskini</b></summary>
+<div id="ae_missingList" style="margin-top:.4rem"></div>
+</details>
+<details style="width:100%">
+<summary><b>Senarai Murid RMT Tidak Hadir</b></summary>
+<div class="tbl-wrap" style="margin-top:.4rem;max-height:40vh;overflow:auto">
+<table style="width:100%">
+<thead><tr><th>Kelas</th><th>Nama</th><th>Sebab</th><th>Guru</th><th>Disimpan</th></tr></thead>
+<tbody id="ae_rmtTable"></tbody>
+</table>
+</div>
+</details>
+</div>
+<div class="hint">CSV RMT yang disokong: <code>kelas,murid,rmt</code> (rmt = Ya/Tidak) atau <code>murid,rmt</code>. Disimpan dalam peranti.</div>
+</section>
+
+<!-- Ringkasan kelas + graf -->
+<section class="card">
+<div class="row" style="justify-content:space-between">
+<div class="row">
+<strong>Ringkasan Harian</strong>
+<span class="badge small">Tarikh: <span id="chartDate">—</span></span>
+</div>
+<div class="row">
+<button id="exportSummary" class="primary">Eksport Ringkasan CSV</button>
+</div>
+</div>
+<div class="tbl-wrap" style="margin-top:.6rem">
+<table id="tblSummary">
+<thead><tr><th>Kelas</th><th>Hadir</th><th>Enrolmen</th><th>% Hadir</th><th>Jumlah Tidak Hadir</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<div style="margin-top:1rem">
+<strong>Graf % Hadir per Kelas</strong>
+<canvas id="chart"></canvas>
+</div>
+</section>
+
+<!-- Senarai tidak hadir -->
+<section class="card">
+<strong>Senarai Tidak Hadir (Dengan Sebab)</strong>
+<div class="tbl-wrap" style="margin-top:.6rem">
+<table id="tblAbsent">
+<thead><tr><th>Kelas</th><th>Murid</th><th>Sebab</th><th>Guru</th><th>Disimpan</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+
+<!-- Ringkasan teks -->
+<section class="card">
+<div class="row" style="justify-content:space-between">
+<strong>Ringkasan Teks</strong>
+<div class="row">
+<button id="makeSummary">Jana</button>
+<button id="copySummary">Salin</button>
+<button id="waSummary" class="ghost">WhatsApp</button>
+<button id="mailSummary" class="ghost">Emel</button>
+</div>
+</div>
+<textarea id="summary" placeholder="Tekan 'Jana' untuk hasilkan ringkasan teks mengikut kelas…"></textarea>
+</section>
+
+<!-- Log import -->
+<section class="card">
+<div class="row" style="justify-content:space-between">
+<strong>Log Aktiviti Import</strong>
+<span class="hint">Butiran setiap fail diimport</span>
+</div>
+<div class="tbl-wrap" style="margin-top:.6rem">
+<table id="tblLog">
+<thead><tr><th>Masa</th><th>Nama Fail</th><th>Delimiter</th><th>Jumlah Baris</th><th>Diterima</th><th>Ditolak (Duplikat)</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+</div>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const todayStr=()=>new Date().toISOString().slice(0,10);
+$('date').value=todayStr();
+
+// ====== DATA ======
+let rawRows=[]; // semua baris dari fail
+let rows=[]; // selepas dedup/penapis tarikh
+let logItems=[]; // log import
+
+// ====== SENARAI KELAS RASMI SEKOLAH (edit ikut sekolah) ======
+const ALL_CLASSES=[
+"1 Safa","1 Marwah","2 Safa","2 Marwah","3 Safa","3 Marwah",
+"4 Safa","4 Marwah","5 Safa","5 Marwah","6 Safa","6 Marwah"
+];
+
+// ====== SENARAI RMT (disimpan tempatan) ======
+const RMT_KEY='admin_v3_rmt_list_v1';
+const loadRmt=()=>{try{return JSON.parse(localStorage.getItem(RMT_KEY)||'[]')}catch(e){return[]}};
+const saveRmt=(arr)=>localStorage.setItem(RMT_KEY,JSON.stringify(arr));
+
+// ====== IMPORT FAIL ======
+$('files').addEventListener('change',e=>{
+rawRows=[]; rows=[]; logItems=[];
+const files=[...e.target.files]; if(!files.length) return;
+let remain=files.length;
+files.forEach(f=>{
+const r=new FileReader();
+r.onload=()=>{
+const text = fixCrlfEscapes(String(r.result||''));
+const {records, delimiter} = parseFlexibleCSV(text);
+rawRows.push(...records);
+logItems.push({time:new Date().toISOString(), name:f.name, delim:delimiter, total:records.length, accepted:records.length, dropped:0});
+remain--; if(remain===0){ applyFilters(); renderAll(); }
+};
+r.readAsText(f);
+});
+});
+$('clear').onclick=()=>{ $('files').value=''; rawRows=[]; rows=[]; logItems=[]; renderAll(); };
+$('date').addEventListener('change',()=>{ applyFilters(); renderAll(); });
+$('dedup').addEventListener('change',()=>{ applyFilters(); renderAll(); });
+
+// ====== PENAPIS & DEDUP ======
+function applyFilters(){
+const date=$('date').value;
+const mode=$('dedup').value; // latest | first
+const map=new Map();
+const perKeyCount=new Map();
+const useRows = rawRows.filter(r=>normalizeDate(r['tarikh'])===date);
+for(const r of useRows){
+const key = [r['tarikh'], r['kelas'], r['murid']].map(x=>String(x||'').trim()).join('||');
+if(!map.has(key)){ map.set(key,r); perKeyCount.set(key,1); }
+else{
+perKeyCount.set(key, (perKeyCount.get(key)||0)+1);
+if(mode==='latest'){
+const a=map.get(key), b=r;
+const ta = Date.parse(a['saved_at']||'') || 0;
+const tb = Date.parse(b['saved_at']||'') || 0;
+if(tb>=ta) map.set(key,b);
+}
+}
+}
+rows = Array.from(map.values());
+const total=useRows.length, accepted=rows.length, dropped=total-accepted;
+if(rawRows.length){ logItems.push({time:new Date().toISOString(), name:'(Gabungan)', delim:'auto', total, accepted, dropped}); }
+// kemas kini add-on ringkasan lanjutan
+renderAddon();
+}
+
+// ====== RENDER UTAMA ======
+function renderAll(){
+renderSummary(); renderAbsent(); renderLog(); drawChart();
+$('chartDate').textContent=$('date').value||'—';
+$('ae_dateBadge').textContent=$('date').value||'—';
+renderAddon(); // pastikan terkini
+}
+
+// Ringkasan per kelas
+function renderSummary(){
+const tbody=$('tblSummary').querySelector('tbody'); tbody.innerHTML='';
+if(!rows.length) return;
+const byClass=groupByClass(rows);
+Object.keys(byClass).sort((a,b)=>a.localeCompare(b,'ms')).forEach(k=>{
+const s=byClass[k]; const p=s.enrol?Math.round((s.hadir/s.enrol)*100):0;
+const tr=document.createElement('tr');
+tr.innerHTML=`<td>${esc(k)}</td><td>${s.hadir}</td><td>${s.enrol}</td><td>${p}%</td><td>${s.absents.length}</td>`;
+tbody.appendChild(tr);
+});
+}
+// Senarai tidak hadir
+function renderAbsent(){
+const abody=$('tblAbsent').querySelector('tbody'); abody.innerHTML='';
+if(!rows.length) return;
+rows.filter(r=>isTidakHadir(r)).sort((a,b)=>{
+const kc=(a['kelas']||'').localeCompare((b['kelas']||''),'ms'); if(kc) return kc;
+return (a['murid']||'').localeCompare((b['murid']||''),'ms');
+}).forEach(r=>{
+const tr=document.createElement('tr');
+tr.innerHTML=`<td>${esc(r['kelas'])}</td><td>${esc(r['murid'])}</td><td>${esc(r['sebab']||'')}</td><td>${esc(r['guru']||'')}</td><td>${esc(r['saved_at']||'')}</td>`;
+abody.appendChild(tr);
+});
+}
+// Log
+function renderLog(){
+const lbody=$('tblLog').querySelector('tbody'); lbody.innerHTML='';
+if(!logItems.length) return;
+logItems.forEach(it=>{
+const tr=document.createElement('tr');
+tr.innerHTML=`<td>${fmtTime(it.time)}</td><td>${esc(it.name)}</td><td>${esc(it.delim)}</td><td>${it.total}</td><td>${it.accepted}</td><td>${it.dropped}</td>`;
+lbody.appendChild(tr);
+});
+}
+
+// Eksport ringkasan CSV
+$('exportSummary').onclick=()=>{
+const date=$('date').value;
+const byClass=groupByClass(rows);
+const lines=['kelas,tarikh,hadir,enrolmen'];
+Object.keys(byClass).sort((a,b)=>a.localeCompare(b,'ms')).forEach(k=>{
+const s=byClass[k]; lines.push([k,date,s.hadir,s.enrol].map(csvEsc).join(','));
+});
+downloadBlob(lines.join('\n'),`ringkasan_${date}.csv`,'text/csv');
+};
+
+// Ringkasan teks & kongsi
+$('makeSummary').onclick=()=>{ $('summary').value = makeSummaryText(); };
+$('copySummary').onclick=async()=>{
+const txt=$('summary').value || makeSummaryText();
+try{ await navigator.clipboard.writeText(txt); alert('Ringkasan disalin.'); }catch(e){ alert('Gagal salin: '+e.message); }
+};
+$('waSummary').onclick=()=>{
+const t=encodeURIComponent(( $('summary').value || makeSummaryText() ).replace(/\n/g,'%0A'));
+window.open(`https://wa.me/?text=${t}`,'_blank');
+};
+$('mailSummary').onclick=()=>{
+const date=$('date').value||'';
+const subject=encodeURIComponent(`Ringkasan Kehadiran — ${date}`);
+const body=encodeURIComponent($('summary').value || makeSummaryText());
+window.location.href=`mailto:?subject=${subject}&body=${body}`;
+};
+function makeSummaryText(){
+const date=$('date').value||'';
+const byClass=groupByClass(rows);
+let parts=[`Ringkasan Kehadiran — ${date}`];
+Object.keys(byClass).sort((a,b)=>a.localeCompare(b,'ms')).forEach(k=>{
+const s=byClass[k]; const pct=s.enrol?Math.round((s.hadir/s.enrol)*100):0;
+const absentList = s.absents.length? s.absents.map(a=>`- ${a.murid} (${a.sebab||'-'})`).join('\n') : '- Tiada';
+parts.push(`\nKehadiran ${k} — ${date}\nEnrolmen: ${s.enrol}\nHadir: ${s.hadir} (${pct}%)\nTidak hadir:\n${absentList}`);
+});
+return parts.join('\n');
+}
+
+// ====== ADD-ON RMT + KELAS BELUM KEMASKINI ======
+$('ae_importRmt').onclick=()=> $('ae_rmtFile').click();
+$('ae_rmtFile').onchange=async (e)=>{
+const f=e.target.files[0]; if(!f) return;
+const list = await importRmtCsv(f);
+if(!list.length){ alert('Tiada rekod RMT ditemui dalam CSV.'); e.target.value=''; return; }
+const current=loadRmt();
+const key=x=> (x.kelas?norm(x.kelas)+'|':'')+norm(x.murid);
+const map=new Map(current.map(x=>[key(x),x]));
+list.forEach(x=> map.set(key(x), x));
+const merged=[...map.values()];
+saveRmt(merged);
+alert(`Senarai RMT dikemas kini: ${merged.length} nama.`);
+e.target.value='';
+renderAddon();
+};
+$('ae_rmtOnly').addEventListener('change', renderAddon);
+
+function renderAddon(){
+// Tarikh dipilih
+const dateISO=$('date').value || todayStr();
+// Gabung RMT tag
+const tagged = markRmt(rows, loadRmt());
+// Total “Tidak Hadir” (semua)
+const totalNA = tagged.filter(isTidakHadir).length;
+// RMT NA
+const rmtRows = tagged.filter(r=>isTidakHadir(r) && /ya/i.test(String(r.rmt||'')));
+// Kelas belum kemaskini: banding ALL_CLASSES dengan kelas yang ada data pada hari itu
+const classToday = new Set(tagged.map(r=>r.kelas));
+const missing = ALL_CLASSES.filter(k=> !classToday.has(k));
+
+$('ae_totalNA').textContent = totalNA;
+$('ae_totalRmtNA').textContent = rmtRows.length;
+$('ae_missingCount').textContent = missing.length;
+$('ae_missingList').innerHTML = missing.length?('<ul style="margin:.3rem 0">'+missing.map(k=>`<li>${k}</li>`).join('')+'</ul>'):'<i>Semua kelas telah kemaskini untuk tarikh ini.</i>';
+$('ae_dateBadge').textContent = dateISO;
+
+const rmtOnly = $('ae_rmtOnly').checked;
+const table = $('ae_rmtTable'); table.innerHTML='';
+(rmtOnly? rmtRows : rmtRows).sort((a,b)=> (a.kelas+a.murid).localeCompare(b.kelas+b.murid,'ms'))
+.forEach(r=>{
+const tr=document.createElement('tr');
+tr.innerHTML = `<td>${esc(r.kelas||'')}</td><td>${esc(r.murid||'')}</td><td>${esc(r.sebab||'')}</td><td>${esc(r.guru||'')}</td><td>${esc(r.saved_at||'')}</td>`;
+table.appendChild(tr);
+});
+}
+
+function markRmt(records, list){
+if(!list.length) return records.map(r=>({...r}));
+const byName=new Map();
+list.forEach(x=>{
+const k = norm((x.kelas?x.kelas+'|':'')+x.murid);
+byName.set(k, /ya|yes|1/i.test(String(x.rmt||'Ya'))?'Ya':'Tidak');
+});
+return records.map(r=>{
+const k1 = norm((r.kelas? r.kelas+'|':'')+(r.murid||'')); // kelas+nama
+const k2 = norm(r.murid||''); // nama sahaja
+return {...r, rmt: (r.rmt?? byName.get(k1) ?? byName.get(k2) ?? '')};
+});
+}
+
+async function importRmtCsv(file){
+const text = await file.text();
+const first=(text.split(/\r?\n/)[0]||'');
+const delim=((first.match(/;/g)||[]).length>(first.match(/,/g)||[]).length)?';':',';
+const lines=text.split(/\r?\n/).filter(l=>l.trim().length>0);
+if(!lines.length) return [];
+const H=splitRow(lines[0],delim).map(h=>h.trim().toLowerCase());
+const idx=(v)=>H.indexOf(v);
+const iK = ['kelas','class','darjah'].map(idx).find(i=>i>-1);
+const iM = ['murid','nama','name'].map(idx).find(i=>i>-1);
+const iR = ['rmt','bmt','bantuan'].map(idx).find(i=>i>-1);
+const out=[];
+for(let i=1;i<lines.length;i++){
+const c=splitRow(lines[i],delim);
+out.push({kelas:iK>-1?(c[iK]||''):'', murid:c[iM]||'', rmt:iR>-1?(c[iR]||'Ya'):'Ya'});
+}
+return out.filter(x=>String(x.murid).trim());
+}
+
+// ====== CSV Parser Fleksibel (asal) ======
+function fixCrlfEscapes(text){ return text.replace(/\\r\\n/g, '\r\n'); }
+function parseFlexibleCSV(text){
+const firstNewline = text.indexOf('\n');
+const headerLine = (firstNewline>=0? text.slice(0, firstNewline): text).trim();
+const countComma = (headerLine.match(/,/g)||[]).length;
+const countSemi = (headerLine.match(/;/g)||[]).length;
+const delimiter = countSemi>countComma? ';' : ',';
+const lines = text.split(/\r?\n/).filter(l=>l.trim().length>0);
+if(!lines.length) return {records:[], delimiter};
+const headers = splitRow(lines[0], delimiter).map(h=>h.trim().toLowerCase());
+const out=[];
+for(let i=1;i<lines.length;i++){
+const cells = splitRow(lines[i], delimiter);
+if(cells.length===1) continue;
+const obj={}; headers.forEach((h,j)=>obj[h]=(cells[j]??'').trim());
+if(obj['savedat'] && !obj['saved_at']) obj['saved_at']=obj['savedat'];
+out.push(obj);
+}
+return {records:out, delimiter};
+}
+function splitRow(line, delim){
+const out=[]; let cur=''; let inQ=false;
+for(let i=0;i<line.length;i++){
+const ch=line[i];
+if(ch=='"'){ if(inQ && line[i+1]=='"'){cur+='"'; i++;} else {inQ=!inQ;} }
+else if(ch==delim && !inQ){ out.push(cur); cur=''; }
+else cur+=ch;
+}
+out.push(cur); return out;
+}
+
+// ====== CHART ======
+function drawChart(){
+const cvs=$('chart'); const ctx=cvs.getContext('2d');
+const rect=cvs.getBoundingClientRect(); cvs.width=Math.floor(rect.width*2); cvs.height=640; ctx.scale(2,2);
+const W=rect.width, H=320, pad=40;
+ctx.clearRect(0,0,W,H); ctx.fillStyle="#fff"; ctx.fillRect(0,0,W,H);
+ctx.strokeStyle="#e6eef8"; ctx.lineWidth=1;
+const byClass=groupByClass(rows);
+const labels=Object.keys(byClass).sort((a,b)=>a.localeCompare(b,'ms'));
+const values=labels.map(k=>{const s=byClass[k]; return s.enrol? Math.round((s.hadir/s.enrol)*100):0;});
+for(let y=0;y<=100;y+=20){
+const yy=pad + (H-pad*2) * (1 - y/100);
+ctx.beginPath(); ctx.moveTo(pad,yy); ctx.lineTo(W-pad,yy); ctx.stroke();
+ctx.fillStyle="#667085"; ctx.font="12px system-ui"; ctx.fillText(y+"%",6,yy+4);
+}
+const n=labels.length||1, plotW=W-pad*2, barGap=10, barW=Math.max(10,(plotW - barGap*(n-1))/n);
+labels.forEach((lab,i)=>{
+const x=pad + i*(barW+barGap);
+const v=values[i];
+const h=(H-pad*2)*(v/100);
+const y=H-pad - h;
+ctx.fillStyle="#2563eb"; ctx.fillRect(x,y,barW,h);
+ctx.fillStyle="#0b1b2b"; ctx.font="12px system-ui"; ctx.fillText(v+"%", x+2, y-4);
+ctx.save(); ctx.translate(x+barW/2, H-pad+12); ctx.rotate(-Math.PI/6); ctx.textAlign="right"; ctx.fillStyle="#667085"; ctx.fillText(lab,0,0); ctx.restore();
+});
+ctx.strokeStyle="#cbd5e1"; ctx.strokeRect(pad,pad,W-pad*2,H-pad*2);
+}
+
+// ====== UTIL ======
+function isTidakHadir(r){ const v=String(r['hadir']||'').toLowerCase(); return v==='0'||v==='tidak'||v==='absen'||v==='no'; }
+function groupByClass(arr){
+const map={};
+arr.forEach(r=>{
+const k=r['kelas']||'-'; if(!map[k]) map[k]={hadir:0,enrol:0,absents:[]};
+const hadir=+r['hadir']||0, enrol=+r['enrolmen']||0;
+map[k].hadir += hadir;
+map[k].enrol = Math.max(map[k].enrol, enrol);
+if(!hadir) map[k].absents.push({murid:r['murid'], sebab:r['sebab']||''});
+});
+return map;
+}
+function normalizeDate(s){
+s=(s||'').trim();
+let m=s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+if(m){ const y=+m[1], mo=('0'+m[2]).slice(-2), d=('0'+m[3]).slice(-2); return `${y}-${mo}-${d}`; }
+m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+if(m){ const y=+m[3], mo=('0'+m[2]).slice(-2), d=('0'+m[1]).slice(-2); return `${y}-${mo}-${d}`; }
+try{ return new Date(s).toISOString().slice(0,10);}catch(e){ return s; }
+}
+function csvEsc(s){s=(s==null?'':String(s));return /[",\n]/.test(s)?('"'+s.replace(/"/g,'""')+'"'):s;}
+function downloadBlob(content, filename, type){
+const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([content],{type:type||'text/plain'}));
+a.download=filename; a.click(); URL.revokeObjectURL(a.href);
+}
+function fmtTime(s){ try{ return new Date(s).toLocaleString('ms-MY',{dateStyle:'medium',timeStyle:'short'});}catch(e){return s||''} }
+function esc(s){return (s||'').replace(/[&<>\"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&quot;'}[m]))}
+const norm = s => String(s||"").trim().replace(/\s+/g," ").toUpperCase();
+
+// Mula
+renderAll();
+})();
+</script>
+</body>
+</html>
